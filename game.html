@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>无尽贪吃蛇+排行榜</title>
+    <style>
+        body {
+            background-color: #222;
+            color: white;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            font-family: Arial, sans-serif;
+            touch-action: none;
+            overflow: hidden; /* 防止滚动 */
+        }
+        h1 { margin: 5px 0; font-size: 20px; color: #4CAF50; }
+        .top-bar {
+            display: flex;
+            justify-content: space-between;
+            width: 300px;
+            margin-bottom: 5px;
+            font-size: 16px;
+        }
+        canvas {
+            background-color: #000;
+            border: 2px solid #555;
+            box-shadow: 0 0 15px rgba(0, 255, 0, 0.3);
+            display: block;
+        }
+        
+        /* 虚拟按键样式 */
+        .controls {
+            margin-top: 15px;
+            display: grid;
+            grid-template-columns: 70px 70px 70px;
+            grid-template-rows: 60px 60px;
+            gap: 8px;
+        }
+        .btn {
+            background-color: rgba(255, 255, 255, 0.15);
+            border: 1px solid #666;
+            border-radius: 12px;
+            color: #fff;
+            font-size: 24px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            user-select: none; /* 禁止选中文本 */
+            -webkit-tap-highlight-color: transparent; /* 消除点击高亮 */
+        }
+        .btn:active { background-color: rgba(76, 175, 80, 0.5); transform: scale(0.95); }
+        .btn-up { grid-column: 2; grid-row: 1; }
+        .btn-left { grid-column: 1; grid-row: 2; }
+        .btn-down { grid-column: 2; grid-row: 2; }
+        .btn-right { grid-column: 3; grid-row: 2; }
+
+        /* 排行榜弹窗样式 */
+        #modal {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85);
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            z-index: 100;
+        }
+        #modal-content {
+            background: #333;
+            padding: 20px;
+            border-radius: 10px;
+            text-align: center;
+            width: 80%;
+            max-width: 300px;
+            border: 1px solid #4CAF50;
+        }
+        #highScoresList {
+            list-style: none;
+            padding: 0;
+            text-align: left;
+            margin: 15px 0;
+            max-height: 150px;
+            overflow-y: auto;
+        }
+        #highScoresList li {
+            border-bottom: 1px solid #555;
+            padding: 5px 0;
+            display: flex;
+            justify-content: space-between;
+        }
+        input[type="text"] {
+            padding: 8px;
+            width: 70%;
+            margin-bottom: 10px;
+            border-radius: 4px;
+            border: none;
+        }
+        .action-btn {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            font-size: 16px;
+            cursor: pointer;
+            margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>无尽贪吃蛇</h1>
+    <div class="top-bar">
+        <span id="scoreBoard">得分: 0</span>
+        <span style="color: #aaa; font-size: 14px;">(穿墙模式)</span>
+    </div>
+    
+    <canvas id="gameCanvas" width="320" height="320"></canvas>
+
+    <div class="controls">
+        <button class="btn btn-up" ontouchstart="handleTouch('UP')" onclick="changeDirection('UP')">▲</button>
+        <button class="btn btn-left" ontouchstart="handleTouch('LEFT')" onclick="changeDirection('LEFT')">◀</button>
+        <button class="btn btn-down" ontouchstart="handleTouch('DOWN')" onclick="changeDirection('DOWN')">▼</button>
+        <button class="btn btn-right" ontouchstart="handleTouch('RIGHT')" onclick="changeDirection('RIGHT')">▶</button>
+    </div>
+
+    <div id="modal">
+        <div id="modal-content">
+            <h2 id="modal-title" style="color:#ff5555">游戏结束!</h2>
+            <p>你的得分: <span id="finalScore" style="color:#4CAF50; font-weight:bold; font-size: 20px;">0</span></p>
+            
+            <div id="inputSection">
+                <p style="font-size:14px; color:#ccc">恭喜上榜！请输入名字:</p>
+                <input type="text" id="playerName" placeholder="你的名字" maxlength="8">
+                <button class="action-btn" onclick="saveScore()">保存成绩</button>
+            </div>
+
+            <div id="scoreListSection" style="display:none;">
+                <h3 style="margin:5px 0; border-bottom:2px solid #4CAF50; display:inline-block;">🏆 排行榜</h3>
+                <ul id="highScoresList"></ul>
+                <button class="action-btn" style="background:#2196F3" onclick="restartGame()">再玩一次</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+        const scoreElement = document.getElementById("scoreBoard");
+        const modal = document.getElementById("modal");
+        const finalScoreSpan = document.getElementById("finalScore");
+        const inputSection = document.getElementById("inputSection");
+        const scoreListSection = document.getElementById("scoreListSection");
+
+        const box = 20; // 格子变大一点，视觉更好
+        const canvasSize = 16; // 16x16个格子 (320px)
+        
+        let score = 0;
+        let speed = 150;
+        let gameLoop;
+        let isGameOver = false;
+
+        // 蛇的状态
+        let snake = [];
+        let d = ""; // 初始静止，等待操作
+        
+        // 多重食物数组
+        let foods = [];
+        const maxFoods = 5; // 屏幕上同时存在5个食物
+
+        // 初始化游戏
+        function initGame() {
+            snake = [];
+            snake[0] = { x: 8 * box, y: 8 * box }; // 蛇头居中
+            d = ""; // 初始不移动
+            score = 0;
+            speed = 150;
+            scoreElement.innerHTML = "得分: " + score;
+            foods = [];
+            
+            // 生成初始的5个食物
+            for(let i=0; i<maxFoods; i++) {
+                spawnFood();
+            }
+            
+            isGameOver = false;
+            modal.style.display = "none";
+            
+            clearInterval(gameLoop);
+            gameLoop = setInterval(draw, speed);
+        }
+
+        // 生成一个不与蛇身重叠的食物
+        function spawnFood() {
+            let newFood;
+            let valid = false;
+            while (!valid) {
+                newFood = {
+                    x: Math.floor(Math.random() * canvasSize) * box,
+                    y: Math.floor(Math.random() * canvasSize) * box,
+                    color: getRandomColor() // 每个食物颜色不同
+                };
+                
+                // 检查是否生成在蛇身上
+                valid = true;
+                for (let part of snake) {
+                    if (part.x == newFood.x && part.y == newFood.y) {
+                        valid = false;
+                        break;
+                    }
+                }
+                // 检查是否与其他食物重叠
+                for (let f of foods) {
+                    if (f.x == newFood.x && f.y == newFood.y) {
+                        valid = false;
+                        break;
+                    }
+                }
+            }
+            foods.push(newFood);
+        }
+
+        function getRandomColor() {
+            const colors = ["#FF5722", "#FFC107", "#03A9F4", "#E91E63", "#9C27B0"];
+            return colors[Math.floor(Math.random() * colors.length)];
+        }
+
+        // 键盘监听
+        document.addEventListener("keydown", direction);
+        function direction(event) {
+            if(isGameOver) return;
+            let key = event.keyCode;
+            if (key == 37 && d != "RIGHT") d = "LEFT";
+            else if (key == 38 && d != "DOWN") d = "UP";
+            else if (key == 39 && d != "LEFT") d = "RIGHT";
+            else if (key == 40 && d != "UP") d = "DOWN";
+        }
+
+        // 触屏处理优化
+        function handleTouch(dir) {
+            // 阻止连续点击产生的默认缩放
+            event.preventDefault(); 
+            changeDirection(dir);
+        }
+
+        function changeDirection(dir) {
+            if(isGameOver) return;
+            // 防止反向自杀
+            if (dir == "LEFT" && d != "RIGHT") d = "LEFT";
+            if (dir == "UP" && d != "DOWN") d = "UP";
+            if (dir == "RIGHT" && d != "LEFT") d = "RIGHT";
+            if (dir == "DOWN" && d != "UP") d = "DOWN";
+        }
+
+        function draw() {
+            // 画背景
+            ctx.fillStyle = "#111";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // 画所有食物
+            for(let f of foods) {
+                ctx.fillStyle = f.color;
+                // 画圆形食物
+                ctx.beginPath();
+                ctx.arc(f.x + box/2, f.y + box/2, box/2 - 2, 0, 2*Math.PI);
+                ctx.fill();
+            }
+
+            // 移动蛇头坐标
+            let snakeX = snake[0].x;
+            let snakeY = snake[0].y;
+
+            if (d == "LEFT") snakeX -= box;
+            if (d == "UP") snakeY -= box;
+            if (d == "RIGHT") snakeX += box;
+            if (d == "DOWN") snakeY += box;
+
+            // --- 核心修改：无边界（穿墙术） ---
+            if (snakeX < 0) snakeX = canvas.width - box;
+            if (snakeX >= canvas.width) snakeX = 0;
+            if (snakeY < 0) snakeY = canvas.height - box;
+            if (snakeY >= canvas.height) snakeY = 0;
+            // -------------------------------
+
+            // 还没开始动的时候，不进行碰撞逻辑
+            if (d == "") {
+                renderSnake();
+                return;
+            }
+
+            // 检查是否吃到任意一个食物
+            let ateFoodIndex = -1;
+            for(let i=0; i<foods.length; i++) {
+                if (snakeX == foods[i].x && snakeY == foods[i].y) {
+                    ateFoodIndex = i;
+                    break;
+                }
+            }
+
+            if (ateFoodIndex != -1) {
+                // 吃到食物
+                score++;
+                scoreElement.innerHTML = "得分: " + score;
+                foods.splice(ateFoodIndex, 1); // 移除被吃的食物
+                spawnFood(); // 补充新食物
+            } else {
+                snake.pop(); // 没吃到，移除尾巴
+            }
+
+            let newHead = { x: snakeX, y: snakeY };
+
+            // 死亡检测：只检测是否撞到自己
+            if (collision(newHead, snake)) {
+                gameOver();
+                return;
+            }
+
+            snake.unshift(newHead);
+            renderSnake();
+        }
+
+        function renderSnake() {
+            for (let i = 0; i < snake.length; i++) {
+                ctx.fillStyle = (i == 0) ? "#4CAF50" : "#81C784";
+                ctx.fillRect(snake[i].x, snake[i].y, box, box);
+                ctx.strokeStyle = "#111";
+                ctx.strokeRect(snake[i].x, snake[i].y, box, box);
+            }
+        }
+
+        function collision(head, array) {
+            for (let i = 0; i < array.length; i++) {
+                if (head.x == array[i].x && head.y == array[i].y) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // --- 排行榜系统 ---
+        function gameOver() {
+            clearInterval(gameLoop);
+            isGameOver = true;
+            finalScoreSpan.innerText = score;
+            modal.style.display = "flex";
+            
+            // 检查分数是否足以进入前5名
+            const highScores = JSON.parse(localStorage.getItem("snakeHighScores")) || [];
+            const lowestScore = highScores.length < 5 ? 0 : highScores[highScores.length - 1].score;
+
+            if (score > lowestScore || highScores.length < 5) {
+                inputSection.style.display = "block";
+                scoreListSection.style.display = "none";
+                document.getElementById("modal-title").innerText = "新纪录!";
+            } else {
+                inputSection.style.display = "none";
+                showLeaderboard();
+            }
+        }
+
+        function saveScore() {
+            const name = document.getElementById("playerName").value || "匿名玩家";
+            const newScore = { score: score, name: name };
+            
+            let highScores = JSON.parse(localStorage.getItem("snakeHighScores")) || [];
+            highScores.push(newScore);
+            
+            // 排序并只保留前5
+            highScores.sort((a, b) => b.score - a.score);
+            highScores.splice(5);
+            
+            localStorage.setItem("snakeHighScores", JSON.stringify(highScores));
+            
+            showLeaderboard();
+        }
+
+        function showLeaderboard() {
+            inputSection.style.display = "none";
+            scoreListSection.style.display = "block";
+            document.getElementById("modal-title").innerText = "游戏结束";
+            
+            const list = document.getElementById("highScoresList");
+            list.innerHTML = "";
+            const highScores = JSON.parse(localStorage.getItem("snakeHighScores")) || [];
+            
+            highScores.forEach((s, index) => {
+                const li = document.createElement("li");
+                li.innerHTML = `<span>#${index+1} ${s.name}</span> <span>${s.score}分</span>`;
+                if(s.score === score && index < 5) li.style.color = "#FFC107"; // 高亮当前分数
+                list.appendChild(li);
+            });
+        }
+
+        function restartGame() {
+            initGame();
+        }
+
+        // 启动
+        initGame();
+
+    </script>
+</body>
+</html>
